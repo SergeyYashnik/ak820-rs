@@ -85,9 +85,13 @@ fn find<'a>(
 ) -> Option<&'a DeviceInfo> {
     let candidates: Vec<&DeviceInfo> =
         api.device_list().filter(|d| d.vendor_id() == vid && pids.contains(&d.product_id())).collect();
+    let usage_matches = |d: &&&DeviceInfo| d.usage_page() == usage_page && usage.is_none_or(|u| d.usage() == u);
     candidates
         .iter()
-        .find(|d| d.usage_page() == usage_page && usage.is_none_or(|u| d.usage() == u))
+        // The 2.4 GHz receiver has two collections on the same usage page (interfaces 3 and 4)
+        // and Windows may list interface 4 first, which never answers: match the interface too.
+        .find(|d| usage_matches(d) && d.interface_number() == interface)
+        .or_else(|| candidates.iter().find(usage_matches))
         .or_else(|| candidates.iter().find(|d| d.usage_page() == usage_page))
         // Some backends (e.g. libusb) report no usage page: fall back to the interface number.
         .or_else(|| candidates.iter().find(|d| d.usage_page() == 0 && d.interface_number() == interface))
