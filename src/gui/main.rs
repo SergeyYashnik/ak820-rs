@@ -485,6 +485,9 @@ struct App {
     msgs: Receiver<Msg>,
 
     light: Lighting,
+    /// When the lighting editor last changed, while the change is waiting to be sent
+    /// (live apply sends it once the editor has been still for `LIVE_LIGHT_DELAY`).
+    light_changed: Option<Instant>,
     colors: KeyColors,
     brush: Rgb,
 
@@ -558,6 +561,7 @@ impl App {
             jobs: job_tx,
             msgs: msg_rx,
             light: Lighting::factory(),
+            light_changed: None,
             colors: KeyColors::default(),
             brush: Rgb(255, 0, 0),
             fn_layer: false,
@@ -793,6 +797,7 @@ impl App {
     // ---- tabs --------------------------------------------------------------------------
 
     fn tab_lighting(&mut self, ui: &mut Ui) {
+        let before = self.light.clone();
         title(
             ui,
             t("Lighting effects", "Effetti luce"),
@@ -874,12 +879,61 @@ impl App {
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             if self.action(ui, t("✔ Apply", "✔ Applica"), false) {
-                let l = self.light.clone();
-                let mut s = self.state.clone();
-                s.lighting = Some(l.clone());
-                self.run(&format!("{}: {}", t("Lighting", "Luci"), mode_label(l.mode)), Op::Lighting(l), Some(s));
+                self.light_changed = None;
+                self.send_lighting();
+            }
+            ui.add_space(12.0);
+            let mut live = !self.settings.manual_lighting;
+            if toggle_label(ui, &mut live, t("Apply instantly", "Applica subito"))
+                .on_hover_text(t(
+                    "Changes are sent to the keyboard as soon as you pick them",
+                    "Le modifiche vengono inviate alla tastiera appena le scegli",
+                ))
+                .changed()
+            {
+                self.settings.manual_lighting = !live;
+                self.save_settings();
             }
         });
+        // Only a change the user made counts: drawing the tab can also normalize the
+        // direction of a saved effect, which must not send anything by itself.
+        let user_input = ui.input(|i| {
+            i.pointer.any_down()
+                || i.pointer.any_released()
+                || i.events.iter().any(|e| matches!(e, egui::Event::Key { .. } | egui::Event::Text(_)))
+        });
+        if self.light != before && user_input && !self.settings.manual_lighting {
+            self.light_changed = Some(Instant::now());
+        }
+    }
+
+    /// Send the lighting editor to the keyboard.
+    fn send_lighting(&mut self) {
+        let l = self.light.clone();
+        let mut s = self.state.clone();
+        s.lighting = Some(l.clone());
+        self.run(&format!("{}: {}", t("Lighting", "Luci"), mode_label(l.mode)), Op::Lighting(l), Some(s));
+    }
+
+    /// Live apply: send a lighting change once the editor has been still for a moment, so a
+    /// dragged slider or color picker sends one update instead of dozens (over the cable every
+    /// update is also written to the keyboard's flash).
+    fn live_lighting(&mut self, ctx: &egui::Context) {
+        const LIVE_LIGHT_DELAY: Duration = Duration::from_millis(350);
+        let Some(changed) = self.light_changed else { return };
+        if self.settings.manual_lighting || !self.connected() {
+            self.light_changed = None;
+            return;
+        }
+        let waited = changed.elapsed();
+        if waited < LIVE_LIGHT_DELAY || self.busy {
+            ctx.request_repaint_after(LIVE_LIGHT_DELAY.saturating_sub(waited).max(Duration::from_millis(50)));
+            return;
+        }
+        self.light_changed = None;
+        if self.state.lighting.as_ref() != Some(&self.light) {
+            self.send_lighting();
+        }
     }
 
     fn tab_colors(&mut self, ui: &mut Ui) {
@@ -2155,6 +2209,7 @@ impl eframe::App for App {
             }
         }
         self.handle_messages();
+        self.live_lighting(ctx);
         self.image_drop(ctx);
         self.screenshots(ctx);
         self.nav(ctx);

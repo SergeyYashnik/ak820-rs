@@ -20,6 +20,9 @@ pub struct Settings {
     pub sync_clock_on_start: bool,
     /// Last profile applied from the profile list.
     pub active_profile: Option<String>,
+    /// Lighting changes wait for the Apply button instead of being sent as soon as they are
+    /// picked (off by default, so live apply is the default).
+    pub manual_lighting: bool,
 }
 
 fn path() -> Option<PathBuf> {
