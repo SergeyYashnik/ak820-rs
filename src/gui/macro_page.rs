@@ -347,7 +347,7 @@ impl App {
             ui.label(RichText::new(t("Steps", "Passi")).strong());
             ui.add_space(2.0);
             let count = def.steps.len();
-            for i in 0..count {
+            for (i, step_text) in def.steps.iter_mut().enumerate() {
                 egui::Frame::new()
                     .fill(ui.visuals().panel_fill)
                     .corner_radius(CornerRadius::same(12))
@@ -356,14 +356,14 @@ impl App {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(format!("{}", i + 1)).weak().monospace());
-                            match def.steps[i].parse::<Step>() {
+                            match step_text.parse::<Step>() {
                                 Ok(mut step) => {
                                     if step_editor(ui, i, &mut step) {
-                                        def.steps[i] = step.to_string();
+                                        *step_text = step.to_string();
                                     }
                                 }
                                 Err(_) => {
-                                    ui.add(egui::TextEdit::singleline(&mut def.steps[i]).desired_width(260.0));
+                                    ui.add(egui::TextEdit::singleline(step_text).desired_width(260.0));
                                 }
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -378,7 +378,7 @@ impl App {
                                 }
                             });
                         });
-                        if let Some((msg, warning)) = step_problem(model, &def.steps[i]) {
+                        if let Some((msg, warning)) = step_problem(model, step_text) {
                             ui.colored_label(if warning { WARN } else { ERR }, msg);
                         }
                     });

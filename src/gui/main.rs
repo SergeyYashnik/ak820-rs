@@ -1067,8 +1067,8 @@ impl App {
                 }
                 Kind::Multi => {
                     ui.horizontal(|ui| {
-                        for i in 0..3 {
-                            name_combo(ui, &format!("multi{i}"), &mut e.multi[i], KEY_NAMES, true);
+                        for (i, key) in e.multi.iter_mut().enumerate() {
+                            name_combo(ui, &format!("multi{i}"), key, KEY_NAMES, true);
                         }
                     });
                 }
