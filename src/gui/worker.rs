@@ -47,21 +47,44 @@ pub enum Status {
 
 pub enum Msg {
     Status(Status),
-    Log { text: String, error: bool },
+    Log {
+        text: String,
+        error: bool,
+    },
     Progress(f32),
     Battery(Option<u8>),
-    Done { ok: bool, new_state: Option<Profile> },
+    /// Periodic battery poll through the receiver, with the raw replies for diagnostics.
+    BatteryPoll(BatteryPoll),
+    Done {
+        ok: bool,
+        new_state: Option<Profile>,
+    },
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatteryPoll {
+    /// The level the keyboard reported (1..=100), `None` when it answered 0 or nothing.
+    pub level: Option<u8>,
+    /// Hex dump of the reply to the battery query (`20`), empty when there was none.
+    pub battery: String,
+    /// Hex dump of the reply to the device-info query (`02`), empty when there was none.
+    pub info: String,
+}
+
+/// How often the battery is read while the receiver is connected.
+const BATTERY_POLL: Duration = Duration::from_secs(60);
 
 struct Worker {
     tx: Sender<Msg>,
     wake: Wake,
     last: Option<Status>,
+    last_poll: Option<Instant>,
+    last_logged: Option<BatteryPoll>,
 }
 
 pub fn spawn(rx: Receiver<Job>, tx: Sender<Msg>, wake: Wake) {
     std::thread::spawn(move || {
-        let mut w = Worker { tx, wake, last: None };
+        let mut w = Worker { tx, wake, last: None, last_poll: None, last_logged: None };
         w.probe();
         loop {
             match rx.recv_timeout(Duration::from_millis(1500)) {
@@ -69,11 +92,24 @@ pub fn spawn(rx: Receiver<Job>, tx: Sender<Msg>, wake: Wake) {
                     w.run(job);
                     w.probe();
                 }
-                Err(RecvTimeoutError::Timeout) => w.probe(),
+                Err(RecvTimeoutError::Timeout) => {
+                    w.probe();
+                    w.poll_battery();
+                }
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
     });
+}
+
+fn hex(bytes: &Option<Vec<u8>>) -> String {
+    bytes.as_ref().map_or(String::new(), |b| b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" "))
+}
+
+/// Where every new combination of battery replies is appended, to see which bytes move as the
+/// battery drains or charges: `%APPDATA%\ak820\battery-log.csv` on Windows.
+pub fn battery_log_path() -> Option<std::path::PathBuf> {
+    Some(dirs::config_dir()?.join("ak820").join("battery-log.csv"))
 }
 
 fn status_of(r: &Result<Keyboard, Error>) -> Status {
@@ -102,9 +138,44 @@ impl Worker {
     fn probe(&mut self) {
         let s = status_of(&Keyboard::open());
         if self.last.as_ref() != Some(&s) {
+            if s == Status::Receiver {
+                self.last_poll = None; // read the battery right after connecting
+            }
             self.last = Some(s.clone());
             self.send(Msg::Status(s));
         }
+    }
+
+    /// Read the battery through the receiver every `BATTERY_POLL`, without touching the log
+    /// or the busy state, and append new raw replies to the battery log file.
+    fn poll_battery(&mut self) {
+        if self.last != Some(Status::Receiver) || self.last_poll.is_some_and(|t| t.elapsed() < BATTERY_POLL) {
+            return;
+        }
+        self.last_poll = Some(Instant::now());
+        let Ok(kb) = Keyboard::open() else { return };
+        let Ok((battery, info)) = kb.battery_raw() else { return };
+        let level = battery.as_ref().and_then(|r| r.get(3).copied()).filter(|v| (1..=100).contains(v));
+        let poll = BatteryPoll { level, battery: hex(&battery), info: hex(&info) };
+        if self.last_logged.as_ref() != Some(&poll) {
+            if let Some(path) = battery_log_path() {
+                let new = !path.exists();
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                    use std::io::Write;
+                    if new {
+                        let _ = writeln!(f, "time;level;battery reply (20);device info reply (02)");
+                    }
+                    let level = poll.level.map_or(String::from("-"), |v| v.to_string());
+                    let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+                    let _ = writeln!(f, "{now};{level};{};{}", poll.battery, poll.info);
+                }
+            }
+            self.last_logged = Some(poll.clone());
+        }
+        self.send(Msg::BatteryPoll(poll));
     }
 
     fn run(&mut self, mut job: Job) {

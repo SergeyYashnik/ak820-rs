@@ -36,7 +36,7 @@ use i18n::{t, Lang};
 use layout::KeyLook;
 use settings::Settings;
 use tray::{TrayCmd, Wake};
-use worker::{Job, Msg, Op, Status};
+use worker::{BatteryPoll, Job, Msg, Op, Status};
 
 /// Colors of one theme. The window follows the system: "Carta calda" in light
 /// mode, "Viola notte" in dark mode, same hierarchy in both.
@@ -518,6 +518,8 @@ struct App {
 
     system: System,
     battery: Option<Option<u8>>,
+    /// Last periodic battery read through the receiver (shown under the tabs).
+    battery_poll: Option<BatteryPoll>,
     confirm_reset: bool,
     profile_error: Option<String>,
     profiles: Vec<(String, Profile)>,
@@ -584,6 +586,7 @@ impl App {
             screen_error: None,
             system: System::default(),
             battery: None,
+            battery_poll: None,
             confirm_reset: false,
             profile_error: None,
             profiles: Vec::new(),
@@ -727,6 +730,8 @@ impl App {
                 Msg::Status(s) => {
                     if s == Status::Receiver {
                         self.battery = None;
+                    } else {
+                        self.battery_poll = None;
                     }
                     if let Status::Wired(m, _) = s {
                         if self.model != m {
@@ -765,6 +770,10 @@ impl App {
                 }
                 Msg::Progress(p) => self.progress = p,
                 Msg::Battery(b) => self.battery = Some(b),
+                Msg::BatteryPoll(p) => {
+                    self.battery = Some(p.level);
+                    self.battery_poll = Some(p);
+                }
                 Msg::Done { ok, new_state } => {
                     self.busy = false;
                     if let (true, Some(s)) = (ok, new_state) {
@@ -2113,7 +2122,13 @@ impl App {
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 ui.add_space(10.0);
-                ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().weak());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().weak());
+                    if let Some(p) = &self.battery_poll {
+                        ui.add_space(8.0);
+                        battery_label(ui, p);
+                    }
+                });
             });
         });
     }
@@ -2377,6 +2392,38 @@ fn toggle_label(ui: &mut Ui, on: &mut bool, text: &str) -> egui::Response {
         resp
     })
     .inner
+}
+
+/// The battery level read through the receiver, next to the version; the raw replies are in
+/// the tooltip, to look for where this keyboard puts its level.
+fn battery_label(ui: &mut Ui, p: &BatteryPoll) {
+    let level = p.level.unwrap_or(0);
+    let color = match level {
+        0 => ui.visuals().weak_text_color(),
+        1..=20 => ERR,
+        _ => ui.visuals().text_color(),
+    };
+    let none = t("no reply", "nessuna risposta");
+    let reply = |s: &str| if s.is_empty() { none.to_string() } else { s.to_string() };
+    let mut tip = format!(
+        "{}\n\n{}:\n{}\n\n{}:\n{}",
+        t(
+            "Battery level the keyboard reports through the 2.4 GHz receiver, read every minute. 0% means it did not report one.",
+            "Livello della batteria comunicato dalla tastiera tramite il ricevitore 2.4 GHz, letto ogni minuto. 0% significa che non lo comunica.",
+        ),
+        t("Battery reply (20)", "Risposta batteria (20)"),
+        reply(&p.battery),
+        t("Device info reply (02)", "Risposta info dispositivo (02)"),
+        reply(&p.info),
+    );
+    if let Some(path) = worker::battery_log_path() {
+        tip.push_str(&format!(
+            "\n\n{} {}",
+            t("Every new reply is saved to", "Ogni nuova risposta è salvata in"),
+            path.display()
+        ));
+    }
+    ui.label(RichText::new(format!("🔋 {level}%")).small().color(color)).on_hover_text(tip);
 }
 
 fn sleep_label(s: SleepTime) -> &'static str {

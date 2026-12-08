@@ -101,6 +101,8 @@ pub mod rf {
     pub const KEYMAP: u8 = 0x10;
     pub const KEYMAP_FN: u8 = 0x12;
     pub const BATTERY: u8 = 0x20;
+    /// Device info, read-only: the official driver sends `02` with no data when it connects.
+    pub const DEVICE_INFO: u8 = 0x02;
 }
 
 pub type Packet = [u8; PACKET];

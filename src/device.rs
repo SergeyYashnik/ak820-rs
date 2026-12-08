@@ -22,6 +22,9 @@ use crate::{Error, Result, Rgb};
 const PAUSE: Duration = Duration::from_millis(35);
 const RETRIES: usize = 3;
 
+/// Raw receiver replies to the battery (`20`) and device-info (`02`) queries, `None` when unanswered.
+pub type RawReplies = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Connection {
     Wired,
@@ -609,12 +612,35 @@ impl Keyboard {
             return Err(Error::Unsupported("the battery level can only be read through the 2.4 GHz receiver".into()));
         };
         let frame = p::rf_frames(rf::BATTERY, &[0], None)[0];
-        for _ in 0..2 {
+        Ok(self.rf_query(dev, &frame)?.and_then(|r| r.get(3).copied()).filter(|v| (1..=100).contains(v)))
+    }
+
+    /// The raw replies of the receiver to the battery query (`20`) and to the device-info query
+    /// (`02`, sent by the official driver when it connects), to look for the battery level in
+    /// them. `None` when the receiver did not answer. Read-only.
+    pub fn battery_raw(&self) -> Result<RawReplies> {
+        let Link::Receiver(dev) = &self.link else {
+            return Err(Error::Unsupported("the battery level can only be read through the 2.4 GHz receiver".into()));
+        };
+        // Device info first: after a pause the radio link takes ~300 ms to wake up, and the
+        // first query absorbs that.
+        let mut info = [0u8; p::RF_FRAME];
+        info[0] = rf::DEVICE_INFO;
+        info[p::RF_FRAME - 1] = rf::DEVICE_INFO;
+        let info = self.rf_query(dev, &info)?;
+        let battery = self.rf_query(dev, &p::rf_frames(rf::BATTERY, &[0], None)[0])?;
+        Ok((battery, info))
+    }
+
+    /// Send one read-only frame to the receiver and return its echoed reply.
+    fn rf_query(&self, dev: &HidDevice, frame: &[u8; p::RF_FRAME]) -> Result<Option<Vec<u8>>> {
+        for _ in 0..RETRIES {
             let mut buf = [0u8; p::RF_FRAME + 1];
-            buf[1..].copy_from_slice(&frame);
+            buf[1..].copy_from_slice(frame);
+            self.trace("->", frame);
             dev.write(&buf)?;
-            if let Some(r) = self.rf_echo(dev, &frame)? {
-                return Ok(r.get(3).copied().filter(|v| (1..=100).contains(v)));
+            if let Some(r) = self.rf_echo(dev, frame)? {
+                return Ok(Some(r));
             }
         }
         Ok(None)
