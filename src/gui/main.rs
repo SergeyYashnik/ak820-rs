@@ -769,7 +769,6 @@ impl App {
                     self.log.drain(..excess);
                 }
                 Msg::Progress(p) => self.progress = p,
-                Msg::Battery(b) => self.battery = Some(b),
                 Msg::BatteryPoll(p) => {
                     self.battery = Some(p.level);
                     self.battery_poll = Some(p);
@@ -2125,8 +2124,11 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().weak());
                     if let Some(p) = &self.battery_poll {
-                        ui.add_space(8.0);
-                        battery_label(ui, p);
+                        // Pressed to the right edge of the side panel, on the version's line.
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_space(6.0);
+                            battery_label(ui, p);
+                        });
                     }
                 });
             });

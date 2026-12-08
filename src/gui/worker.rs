@@ -52,8 +52,7 @@ pub enum Msg {
         error: bool,
     },
     Progress(f32),
-    Battery(Option<u8>),
-    /// Periodic battery poll through the receiver, with the raw replies for diagnostics.
+    /// Battery read through the receiver (periodic poll or the Read battery button) through the receiver, with the raw replies for diagnostics.
     BatteryPoll(BatteryPoll),
     Done {
         ok: bool,
@@ -106,6 +105,31 @@ fn hex(bytes: &Option<Vec<u8>>) -> String {
     bytes.as_ref().map_or(String::new(), |b| b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" "))
 }
 
+/// Read the battery level and the raw replies through the receiver.
+fn read_battery(kb: &Keyboard) -> Result<BatteryPoll, Error> {
+    let (battery, info) = kb.battery_raw()?;
+    let level = battery.as_ref().and_then(|r| r.get(3).copied()).filter(|v| (1..=100).contains(v));
+    Ok(BatteryPoll { level, battery: hex(&battery), info: hex(&info) })
+}
+
+/// Append one reading to the battery log file (best effort).
+fn append_battery_log(poll: &BatteryPoll) {
+    let Some(path) = battery_log_path() else { return };
+    let new = !path.exists();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        use std::io::Write;
+        if new {
+            let _ = writeln!(f, "time;level;battery reply (20);device info reply (02)");
+        }
+        let level = poll.level.map_or(String::from("-"), |v| v.to_string());
+        let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        let _ = writeln!(f, "{now};{level};{};{}", poll.battery, poll.info);
+    }
+}
+
 /// Where every new combination of battery replies is appended, to see which bytes move as the
 /// battery drains or charges: `%APPDATA%\ak820\battery-log.csv` on Windows.
 pub fn battery_log_path() -> Option<std::path::PathBuf> {
@@ -154,25 +178,9 @@ impl Worker {
         }
         self.last_poll = Some(Instant::now());
         let Ok(kb) = Keyboard::open() else { return };
-        let Ok((battery, info)) = kb.battery_raw() else { return };
-        let level = battery.as_ref().and_then(|r| r.get(3).copied()).filter(|v| (1..=100).contains(v));
-        let poll = BatteryPoll { level, battery: hex(&battery), info: hex(&info) };
+        let Ok(poll) = read_battery(&kb) else { return };
         if self.last_logged.as_ref() != Some(&poll) {
-            if let Some(path) = battery_log_path() {
-                let new = !path.exists();
-                if let Some(dir) = path.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-                    use std::io::Write;
-                    if new {
-                        let _ = writeln!(f, "time;level;battery reply (20);device info reply (02)");
-                    }
-                    let level = poll.level.map_or(String::from("-"), |v| v.to_string());
-                    let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-                    let _ = writeln!(f, "{now};{level};{};{}", poll.battery, poll.info);
-                }
-            }
+            append_battery_log(&poll);
             self.last_logged = Some(poll.clone());
         }
         self.send(Msg::BatteryPoll(poll));
@@ -239,8 +247,10 @@ impl Worker {
                 Ok(())
             }
             Op::Battery => {
-                let b = kb.battery()?;
-                self.send(Msg::Battery(b));
+                // Same reading as the periodic poll, so the level under the tabs updates too.
+                let poll = read_battery(&kb)?;
+                append_battery_log(&poll);
+                self.send(Msg::BatteryPoll(poll));
                 Ok(())
             }
             #[cfg(target_os = "linux")]
