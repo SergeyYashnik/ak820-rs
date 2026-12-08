@@ -7,6 +7,7 @@ mod i18n;
 mod instance;
 mod layout;
 mod macro_page;
+mod ru;
 mod settings;
 mod shortcuts;
 mod theme;
@@ -754,7 +755,7 @@ impl App {
                     if error {
                         self.show_log = true;
                     }
-                    self.log.push((text, error));
+                    self.log.push((i18n::lib(&text), error));
                     let excess = self.log.len().saturating_sub(300);
                     self.log.drain(..excess);
                 }
@@ -973,7 +974,7 @@ impl App {
         );
         if self.model.has_fn_layer() {
             ui.horizontal(|ui| {
-                ui.label("Layer:");
+                ui.label(t("Layer:", "Livello:"));
                 if ui.selectable_label(!self.fn_layer, t("Normal", "Normale")).clicked() {
                     self.fn_layer = false;
                 }
@@ -1360,7 +1361,7 @@ impl App {
                 });
                 if self.fit == Fit::Crop && !self.source.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label("Zoom");
+                        ui.label(t("Zoom", "Zoom"));
                         let r = ui.add(
                             Slider::new(&mut self.crop.zoom, 1.0..=screen::MAX_ZOOM)
                                 .logarithmic(true)
@@ -1385,12 +1386,14 @@ impl App {
                         (Lang::En, n) => format!("{w}×{h} · {n} frames · {blocks} blocks · ~{secs} s to send"),
                         (Lang::It, 1) => format!("{w}×{h} · 1 fotogramma · {blocks} blocchi · ~{secs} s di invio"),
                         (Lang::It, n) => format!("{w}×{h} · {n} fotogrammi · {blocks} blocchi · ~{secs} s di invio"),
+                        (Lang::Ru, n) => format!("{w}×{h} · кадров: {n} · блоков: {blocks} · отправка ~{secs} с"),
                     });
                     if n >= screen::MAX_FRAMES {
                         let n = screen::MAX_FRAMES;
                         let text = match i18n::current() {
                             Lang::En => format!("Limited to the first {n} frames"),
                             Lang::It => format!("Limitata ai primi {n} fotogrammi"),
+                            Lang::Ru => format!("Только первые {n} кадров"),
                         };
                         ui.colored_label(WARN, text);
                     }
@@ -1986,7 +1989,7 @@ impl App {
                         t("Missing permissions to access the keyboard", "Permessi mancanti per accedere alla tastiera")
                             .into(),
                     ),
-                    Status::Error(e) => (ERR, format!("{}: {e}", t("Error", "Errore"))),
+                    Status::Error(e) => (ERR, format!("{}: {}", t("Error", "Errore"), i18n::lib(e))),
                 };
                 ui.label(RichText::new("●").color(color));
                 ui.label(text);
@@ -2324,9 +2327,9 @@ fn toggle_label(ui: &mut Ui, on: &mut bool, text: &str) -> egui::Response {
 fn sleep_label(s: SleepTime) -> &'static str {
     match s {
         SleepTime::Never => t("Never", "Mai"),
-        SleepTime::Min1 => "1 min",
-        SleepTime::Min5 => "5 min",
-        SleepTime::Min30 => "30 min",
+        SleepTime::Min1 => t("1 min", "1 min"),
+        SleepTime::Min5 => t("5 min", "5 min"),
+        SleepTime::Min30 => t("30 min", "30 min"),
     }
 }
 
@@ -2434,7 +2437,7 @@ fn profile_summary(p: &Profile) -> String {
         parts.push(format!("⌨ {remaps} {}", t("remaps", "rimappature")));
     }
     if !p.macros.is_empty() {
-        parts.push(format!("📝 {} macro", p.macros.len()));
+        parts.push(format!("📝 {} {}", p.macros.len(), t("macro", "macro")));
     }
     if p.screen.is_some() {
         parts.push(format!("🖼 {}", t("screen image", "immagine display")));

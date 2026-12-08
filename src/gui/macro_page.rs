@@ -538,17 +538,24 @@ fn mouse_label(button: &str) -> &'static str {
 
 /// One step in words, lower case: "press Ctrl+C", "wait 100 ms".
 fn describe(step: &Step) -> String {
-    let held = |ms: u16| if ms == DEFAULT_HOLD_MS { String::new() } else { format!(" {} {ms} ms", t("for", "per")) };
+    let held = |ms: u16| {
+        if ms == DEFAULT_HOLD_MS {
+            String::new()
+        } else {
+            format!(" {} {ms} {}", t("for", "per"), t("ms", "ms"))
+        }
+    };
     match step {
         Step::Tap { keys, hold_ms } => format!("{} {}{}", t("press", "premi"), combo_text(keys), held(*hold_ms)),
         Step::Text { text, .. } => format!("{}{text}{}", t("type “", "scrivi «"), t("”", "»")),
         Step::Down(k) => format!("{} {}", t("hold", "tieni premuto"), combo_text(k)),
         Step::Up(k) => format!("{} {}", t("release", "rilascia"), combo_text(k)),
-        Step::Delay(ms) => format!("{} {ms} ms", t("wait", "attendi")),
+        Step::Delay(ms) => format!("{} {ms} {}", t("wait", "attendi"), t("ms", "ms")),
         Step::Click { button, hold_ms } => {
             let click = match crate::i18n::current() {
                 crate::i18n::Lang::It => format!("clic {}", mouse_label(button)),
                 crate::i18n::Lang::En => format!("{} click", mouse_label(button)),
+                crate::i18n::Lang::Ru => format!("клик: {}", mouse_label(button)),
             };
             format!("{click}{}", held(*hold_ms))
         }
@@ -605,7 +612,7 @@ fn new_steps() -> Vec<(&'static str, Step)> {
 
 /// How long a key or button stays pressed, in ms.
 fn hold_value(ui: &mut Ui, ms: &mut u16, prefix: &str) -> bool {
-    ui.add(DragValue::new(ms).range(1..=u16::MAX).prefix(prefix).suffix(" ms"))
+    ui.add(DragValue::new(ms).range(1..=u16::MAX).prefix(prefix).suffix(format!(" {}", t("ms", "ms"))))
         .on_hover_text(t("How long it stays pressed", "Quanto resta premuto"))
         .changed()
 }
@@ -634,7 +641,7 @@ fn step_editor(ui: &mut Ui, i: usize, step: &mut Step) -> bool {
         Step::Delay(ms) => {
             ui.label(RichText::new("🕒").weak());
             ui.label(t("Wait", "Attendi"));
-            changed |= ui.add(DragValue::new(ms).range(0..=u16::MAX).suffix(" ms")).changed();
+            changed |= ui.add(DragValue::new(ms).range(0..=u16::MAX).suffix(format!(" {}", t("ms", "ms")))).changed();
         }
         Step::Click { button, hold_ms } => {
             ui.label(RichText::new("🖱").color(accent(ui)));
