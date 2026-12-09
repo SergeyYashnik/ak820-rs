@@ -347,6 +347,8 @@ pub fn lookup(en: &str) -> Option<&'static str> {
         "Battery reply (20)" => "Ответ на запрос заряда (20)",
         "Device info reply (02)" => "Ответ на запрос информации (02)",
         "Every new reply is saved to" => "Каждый новый ответ сохраняется в",
+        "Charging. The level reads high while the cable is in: it comes from the battery voltage." =>
+            "Заряжается. С кабелем уровень завышен: он считается по напряжению батареи.",
         "1 min" => "1 мин",
         "5 min" => "5 мин",
         "30 min" => "30 мин",

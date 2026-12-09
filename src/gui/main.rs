@@ -2425,7 +2425,20 @@ fn battery_label(ui: &mut Ui, p: &BatteryPoll) {
             path.display()
         ));
     }
-    ui.label(RichText::new(format!("🔋 {level}%")).small().color(color)).on_hover_text(tip);
+    if p.charging {
+        tip.insert_str(
+            0,
+            &format!(
+                "{}\n\n",
+                t(
+                    "Charging. The level reads high while the cable is in: it comes from the battery voltage.",
+                    "In carica. Con il cavo collegato il livello risulta più alto: deriva dalla tensione della batteria.",
+                )
+            ),
+        );
+    }
+    let icon = if p.charging { "⚡" } else { "🔋" };
+    ui.label(RichText::new(format!("{icon} {level}%")).small().color(color)).on_hover_text(tip);
 }
 
 fn sleep_label(s: SleepTime) -> &'static str {

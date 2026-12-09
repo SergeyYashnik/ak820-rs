@@ -64,6 +64,10 @@ pub enum Msg {
 pub struct BatteryPoll {
     /// The level the keyboard reported (1..=100), `None` when it answered 0 or nothing.
     pub level: Option<u8>,
+    /// Charging, from a patched keyboard firmware that marks byte 5 of the battery reply with `C1` and
+    /// sets byte 4 to 1 while the charger's CHRG pin is low (the keyboard's own charging light). False
+    /// with stock firmware, which does not report it.
+    pub charging: bool,
     /// Hex dump of the reply to the battery query (`20`), empty when there was none.
     pub battery: String,
     /// Hex dump of the reply to the device-info query (`02`), empty when there was none.
@@ -109,7 +113,8 @@ fn hex(bytes: &Option<Vec<u8>>) -> String {
 fn read_battery(kb: &Keyboard) -> Result<BatteryPoll, Error> {
     let (battery, info) = kb.battery_raw()?;
     let level = battery.as_ref().and_then(|r| r.get(3).copied()).filter(|v| (1..=100).contains(v));
-    Ok(BatteryPoll { level, battery: hex(&battery), info: hex(&info) })
+    let charging = battery.as_ref().is_some_and(|r| r.len() > 5 && r[5] == 0xC1 && r[4] == 1);
+    Ok(BatteryPoll { level, charging, battery: hex(&battery), info: hex(&info) })
 }
 
 /// Append one reading to the battery log file (best effort).
