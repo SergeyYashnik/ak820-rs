@@ -103,6 +103,35 @@ const F_ROW: &[(&str, &str, &str, &str, &str)] = &[
     ("f12", "Calculator", "Calcolatrice", "Volume +", "Volume +"),
 ];
 
+/// A remapped value in the accent color, or the factory value as plain text.
+fn cell(ui: &mut Ui, remapped: Option<String>, factory: &str) {
+    match remapped {
+        Some(v) => ui.label(RichText::new(v).strong().color(ui.visuals().selection.bg_fill)),
+        None => ui.label(factory),
+    };
+}
+
+/// A remap target in words: media keys by name, plain keys as their cap ("f6" → "F6").
+fn target_text(target: &str) -> String {
+    let (en, it) = match target {
+        "play" => ("Play/pause", "Play/pausa"),
+        "next" => ("Next track", "Brano successivo"),
+        "prev" => ("Previous track", "Brano precedente"),
+        "stop" => ("Stop", "Stop"),
+        "mute" => ("Mute", "Muto"),
+        "vol+" => ("Volume +", "Volume +"),
+        "vol-" => ("Volume −", "Volume −"),
+        "calc" => ("Calculator", "Calcolatrice"),
+        "mail" => ("Mail", "Posta"),
+        "browser" => ("Browser", "Browser"),
+        "mycomputer" => ("This PC", "Questo PC"),
+        "search" => ("Search", "Cerca"),
+        "default" => return t("Factory", "Fabbrica").to_string(),
+        other => return other.to_uppercase(),
+    };
+    t(en, it).to_string()
+}
+
 /// Room for the keys column, so descriptions line up.
 const KEYS_WIDTH: f32 = 160.0;
 
@@ -128,19 +157,29 @@ impl App {
             self.shortcut_card(&mut cols[1], t("Keys and system", "Tasti e sistema"), SYSTEM);
         });
         ui.add_space(8.0);
-        card(ui, t("F keys with Fn", "Tasti F con Fn"), |ui| {
+        card(ui, t("F keys", "Tasti F"), |ui| {
+            ui.label(
+                RichText::new(t(
+                    "What each key does now: the remaps this app sent to the keyboard, otherwise the factory function (Windows mode). Changed keys are highlighted.",
+                    "Cosa fa ora ogni tasto: le rimappature inviate da questa app, altrimenti la funzione di fabbrica (modalità Windows). I tasti cambiati sono evidenziati.",
+                ))
+                .small()
+                .weak(),
+            );
+            ui.add_space(4.0);
             egui::Grid::new("f-row").num_columns(3).spacing([24.0, 6.0]).striped(false).show(ui, |ui| {
                 ui.label("");
-                ui.label(RichText::new("Windows").strong());
-                ui.label(RichText::new("Mac").strong());
+                ui.label(RichText::new(t("Press", "Premi")).strong());
+                ui.horizontal(|ui| {
+                    keycap(ui, &key_label(model, "fn"));
+                    ui.label(RichText::new("+").strong());
+                });
                 ui.end_row();
-                for (key, win_en, win_it, mac_en, mac_it) in F_ROW {
-                    ui.horizontal(|ui| {
-                        key_caps(ui, model, true, key);
-                        self.remapped_chip(ui, key);
-                    });
-                    ui.label(t(win_en, win_it));
-                    ui.label(t(mac_en, mac_it));
+                for (key, win_en, win_it, _, _) in F_ROW {
+                    keycap(ui, &key_label(model, key));
+                    let fkey = key.to_uppercase();
+                    cell(ui, self.keymap.normal.get(*key).map(|v| target_text(v)), &fkey);
+                    cell(ui, self.keymap.fn_layer.get(*key).map(|v| target_text(v)), t(win_en, win_it));
                     ui.end_row();
                 }
             });

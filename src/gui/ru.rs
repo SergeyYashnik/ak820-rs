@@ -257,6 +257,11 @@ pub fn lookup(en: &str) -> Option<&'static str> {
         "Connection" => "Подключение",
         "Keys and system" => "Клавиши и система",
         "F keys with Fn" => "Клавиши F с Fn",
+        "F keys" => "Клавиши F",
+        "Search" => "Поиск",
+        "Factory" => "Заводское",
+        "What each key does now: the remaps this app sent to the keyboard, otherwise the factory function (Windows mode). Changed keys are highlighted." =>
+            "Что делает каждая клавиша сейчас: назначения, которые эта программа записала в клавиатуру, а для остальных — заводская функция (режим Windows). Изменённые выделены.",
         "remapped" => "переназначена",
         "(no saved profiles)" => "(нет сохранённых профилей)",
         "Open AK820 Pro" => "Открыть AK820 Pro",
